@@ -1,0 +1,2367 @@
+<!doctype html>
+<html lang="en" data-visualize-standalone>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Calculate Pokémon TCG draw probabilities and count recommended deck shuffles.">
+<meta name="theme-color" content="#1557ad" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d294f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TCG Draw Odds">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<title>TCG Draw Odds</title>
+<style>:root {
+  color-scheme: light dark;
+  background-color: transparent !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --main-surface-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: light-dark(rgb(26 28 31), rgb(255 255 255));
+  --card: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --card-foreground: var(--foreground);
+  --popover: light-dark(rgb(255 255 255), rgb(45 45 45));
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(rgb(51 156 255), rgb(131 195 255));
+  --primary-foreground: light-dark(rgb(255 255 255), rgb(13 13 13));
+  --secondary: light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%));
+  --secondary-foreground: var(--foreground);
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: light-dark(
+    rgb(26 28 31 / 49.4%),
+    rgb(255 255 255 / 49.8%)
+  );
+  --accent: light-dark(rgb(229 242 255), rgb(13 39 63));
+  --accent-foreground: var(--primary);
+  --destructive: light-dark(rgb(226 85 7), rgb(255 133 73));
+  --border: light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%));
+  --input: light-dark(
+    rgb(26 28 31 / 11.8%),
+    color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+  );
+  --ring: light-dark(rgb(51 156 255), rgb(131 195 255 / 76%));
+  --font-size-base: 14px;
+
+  /* Internal implementation variables; not part of the agent contract. */
+  --font-sans: -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 430;
+  --font-weight-medium: 500;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --radius: 10px;
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 17'%3E%3Cpath d='M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z'/%3E%3C/svg%3E");
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+  --color-background-primary: var(--background);
+  --color-text-primary: var(--foreground);
+  --color-border-secondary: var(--border);
+}
+
+:root[data-visualize-standalone] {
+  background-color: var(--background) !important;
+}
+
+/* Generic mobile code-block hosts provide light/dark mode but no series palette.
+   AppBlock hosts set all six variables themselves. */
+:root:not([data-app-block-surface]) {
+  --viz-series-1: var(--primary);
+  --viz-series-2: light-dark(#f3883b, #f59a56);
+  --viz-series-3: light-dark(#5dc977, #74d58b);
+  --viz-series-4: light-dark(#eb77b1, #f08fc0);
+  --viz-series-5: light-dark(#9b79ec, #aa91ef);
+  --viz-series-6: light-dark(#3ab9b1, #5acbc2);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html > body {
+  margin: 0;
+  padding: 5px;
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-normal);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+:root:not([data-app-block-surface]) > body {
+  padding: 12px;
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: pointer;
+  font-weight: var(--viz-font-weight-medium);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+
+h1 {
+  font-size: var(--font-size-h1);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+#widget > :not(.card) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: none;
+  font-size: var(--font-size-tooltip);
+  line-height: var(--line-height-tooltip);
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.viz-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+small,
+.text-small,
+.viz-badge {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-legend,
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls > .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls > .form-label > :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+.btn {
+  appearance: button;
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+a.btn {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn-primary {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: padding-box;
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: padding-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 32px 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-check {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type="checkbox"] {
+  border-color: var(--input);
+  border-radius: var(--radius-sm);
+  background-color: var(--secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch) .form-check-input[type="checkbox"]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type="checkbox"]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: "";
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+}
+
+.form-check-input[type="radio"] {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+}
+
+.form-check-input[type="radio"]:checked {
+  border: 2px solid var(--primary);
+  background:
+    radial-gradient(circle, var(--primary-foreground) 0 2.5px, transparent 3px),
+    var(--primary);
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+  box-shadow: var(--shadow-sm);
+  content: "";
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--primary);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 0;
+  accent-color: var(--primary);
+  background: linear-gradient(
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 7%, transparent)
+    )
+    center / 100% 2px no-repeat;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    .is-selected
+  ) {
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.btn.viz-tile:is([aria-pressed="true"], [aria-selected="true"], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#widget > svg {
+  width: 100%;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+</style>
+</head>
+<body>
+<div id="tcg-odds-app" class="tcg-app">
+  <style>
+    #tcg-odds-app {
+      color: var(--foreground);
+      width: 100%;
+    }
+
+    #tcg-odds-app * {
+      box-sizing: border-box;
+    }
+
+    #tcg-odds-app .tcg-shell {
+      display: grid;
+      gap: 1rem;
+      width: 100%;
+    }
+
+    #tcg-odds-app .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1.25rem;
+      color: var(--primary-foreground);
+      background: linear-gradient(
+        135deg,
+        var(--primary),
+        color-mix(in srgb, var(--primary) 68%, var(--viz-series-1))
+      );
+      border-radius: 1.25rem;
+    }
+
+    #tcg-odds-app .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      min-width: 0;
+    }
+
+    #tcg-odds-app .brand-mark {
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      width: 3.25rem;
+      height: 3.25rem;
+      background: color-mix(in srgb, var(--primary-foreground) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--primary-foreground) 24%, transparent);
+      border-radius: 1rem;
+    }
+
+    #tcg-odds-app .brand-mark svg {
+      width: 2rem;
+      height: 2rem;
+    }
+
+    #tcg-odds-app .brand-copy {
+      min-width: 0;
+    }
+
+    #tcg-odds-app .brand-copy h1,
+    #tcg-odds-app .brand-copy p {
+      margin: 0;
+    }
+
+    #tcg-odds-app .brand-copy p {
+      margin-top: 0.2rem;
+      opacity: 0.78;
+    }
+
+    #tcg-odds-app .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex: 0 0 auto;
+      padding: 0.45rem 0.7rem;
+      color: var(--primary-foreground);
+      background: color-mix(in srgb, var(--primary-foreground) 13%, transparent);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .status-dot {
+      width: 0.55rem;
+      height: 0.55rem;
+      background: var(--viz-series-2);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .status-dot.is-offline {
+      background: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .tab-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.35rem;
+      padding: 0.35rem;
+      background: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 0.9rem;
+    }
+
+    #tcg-odds-app .tab-button {
+      min-width: 0;
+    }
+
+    #tcg-odds-app .tab-button[aria-selected="true"] {
+      color: var(--primary-foreground);
+      background: var(--primary);
+    }
+
+    #tcg-odds-app .tab-panel[hidden] {
+      display: none;
+    }
+
+    #tcg-odds-app .tab-panel {
+      display: grid;
+      gap: 1rem;
+    }
+
+    #tcg-odds-app .panel-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      gap: 1rem;
+      align-items: start;
+    }
+
+    #tcg-odds-app .stack {
+      display: grid;
+      gap: 1rem;
+      min-width: 0;
+    }
+
+    #tcg-odds-app .section-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+
+    #tcg-odds-app .section-heading h2,
+    #tcg-odds-app .section-heading h3,
+    #tcg-odds-app .section-heading p {
+      margin: 0;
+    }
+
+    #tcg-odds-app .section-heading p {
+      margin-top: 0.2rem;
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.85rem;
+    }
+
+    #tcg-odds-app .field-wrap {
+      display: grid;
+      gap: 0.35rem;
+      min-width: 0;
+    }
+
+    #tcg-odds-app .field-hint {
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .preset-row,
+    #tcg-odds-app .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.8rem;
+    }
+
+    #tcg-odds-app .target-list {
+      display: grid;
+      gap: 0.7rem;
+    }
+
+    #tcg-odds-app .target-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+      gap: 0.55rem;
+      align-items: end;
+      padding-bottom: 0.7rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    #tcg-odds-app .target-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    #tcg-odds-app .remove-target {
+      min-width: 2.75rem;
+    }
+
+    #tcg-odds-app .validation-message {
+      display: none;
+      margin: 0.75rem 0 0;
+      color: var(--destructive);
+    }
+
+    #tcg-odds-app .validation-message.is-visible {
+      display: block;
+    }
+
+    #tcg-odds-app .result-hero {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 1.1rem;
+      align-items: center;
+    }
+
+    #tcg-odds-app .probability-ring {
+      --probability: 0;
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 8.25rem;
+      height: 8.25rem;
+      background: conic-gradient(
+        var(--viz-series-1) calc(var(--probability) * 1turn),
+        var(--muted) 0
+      );
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .probability-ring::before {
+      position: absolute;
+      width: 6.25rem;
+      height: 6.25rem;
+      content: "";
+      background: var(--card);
+      border-radius: inherit;
+    }
+
+    #tcg-odds-app .ring-copy {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      gap: 0.1rem;
+      text-align: center;
+    }
+
+    #tcg-odds-app .ring-value {
+      font-weight: 500;
+    }
+
+    #tcg-odds-app .ring-label {
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .hero-details {
+      display: grid;
+      gap: 0.65rem;
+    }
+
+    #tcg-odds-app .hero-metric {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding-bottom: 0.55rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    #tcg-odds-app .hero-metric:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    #tcg-odds-app .hero-metric span:first-child {
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .hero-metric strong {
+      font-weight: 500;
+    }
+
+    #tcg-odds-app .individual-list,
+    #tcg-odds-app .distribution-list,
+    #tcg-odds-app .guide-list {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    #tcg-odds-app .result-line {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    #tcg-odds-app .result-line p,
+    #tcg-odds-app .result-line strong {
+      margin: 0;
+    }
+
+    #tcg-odds-app .result-line p {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #tcg-odds-app .result-line strong {
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #tcg-odds-app .bar-row {
+      display: grid;
+      grid-template-columns: 5.5rem minmax(0, 1fr) 4.25rem;
+      gap: 0.65rem;
+      align-items: center;
+    }
+
+    #tcg-odds-app .bar-track {
+      height: 0.65rem;
+      overflow: hidden;
+      background: var(--muted);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .bar-fill {
+      width: 0;
+      height: 100%;
+      background: var(--viz-series-1);
+      border-radius: inherit;
+      transition: width 180ms ease;
+    }
+
+    #tcg-odds-app .bar-value {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #tcg-odds-app .shuffle-result {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 1rem;
+      align-items: center;
+    }
+
+    #tcg-odds-app .shuffle-number {
+      display: grid;
+      place-items: center;
+      min-width: 7.5rem;
+      min-height: 7.5rem;
+      padding: 1rem;
+      color: var(--primary);
+      background: color-mix(in srgb, var(--viz-series-1) 12%, var(--card));
+      border-radius: 1.25rem;
+      text-align: center;
+    }
+
+    #tcg-odds-app .shuffle-number strong,
+    #tcg-odds-app .shuffle-number span {
+      display: block;
+    }
+
+    #tcg-odds-app .shuffle-number strong {
+      font-weight: 500;
+    }
+
+    #tcg-odds-app .shuffle-plan {
+      display: grid;
+      gap: 0.55rem;
+    }
+
+    #tcg-odds-app .plan-step {
+      display: flex;
+      gap: 0.55rem;
+      align-items: flex-start;
+    }
+
+    #tcg-odds-app .check-mark {
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      width: 1.4rem;
+      height: 1.4rem;
+      color: var(--primary-foreground);
+      background: var(--primary);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .overhand-warning {
+      display: none;
+    }
+
+    #tcg-odds-app .overhand-warning.is-visible {
+      display: grid;
+      gap: 0.6rem;
+    }
+
+    #tcg-odds-app .counter-wrap {
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    #tcg-odds-app .counter-progress {
+      width: 100%;
+      height: 0.75rem;
+      overflow: hidden;
+      background: var(--muted);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .counter-progress-fill {
+      width: 0;
+      height: 100%;
+      background: var(--viz-series-2);
+      border-radius: inherit;
+      transition: width 180ms ease;
+    }
+
+    #tcg-odds-app .counter-display {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    #tcg-odds-app .counter-value {
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #tcg-odds-app .completion-message {
+      display: none;
+      padding: 0.75rem;
+      color: var(--card-foreground);
+      background: color-mix(in srgb, var(--viz-series-2) 14%, var(--card));
+      border-radius: 0.75rem;
+    }
+
+    #tcg-odds-app .completion-message.is-visible {
+      display: block;
+    }
+
+    #tcg-odds-app .guide-item {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0.75rem;
+      align-items: start;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    #tcg-odds-app .guide-item:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    #tcg-odds-app .guide-index {
+      display: grid;
+      place-items: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      color: var(--primary-foreground);
+      background: var(--primary);
+      border-radius: 999px;
+    }
+
+    #tcg-odds-app .guide-item h3,
+    #tcg-odds-app .guide-item p {
+      margin: 0;
+    }
+
+    #tcg-odds-app .guide-item p {
+      margin-top: 0.2rem;
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .opening-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    #tcg-odds-app .opening-table th,
+    #tcg-odds-app .opening-table td {
+      padding: 0.65rem 0;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    #tcg-odds-app .opening-table th:last-child,
+    #tcg-odds-app .opening-table td:last-child {
+      text-align: right;
+    }
+
+    #tcg-odds-app .opening-table tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    #tcg-odds-app .install-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    #tcg-odds-app .install-card h2,
+    #tcg-odds-app .install-card p {
+      margin: 0;
+    }
+
+    #tcg-odds-app .install-card p {
+      margin-top: 0.2rem;
+      color: var(--muted-foreground);
+    }
+
+    #tcg-odds-app .privacy-note {
+      margin: 0;
+      color: var(--muted-foreground);
+      text-align: center;
+    }
+
+    @media (max-width: 720px) {
+      #tcg-odds-app .panel-grid {
+        grid-template-columns: 1fr;
+      }
+
+      #tcg-odds-app .app-header {
+        align-items: flex-start;
+      }
+
+      #tcg-odds-app .status-pill {
+        display: none;
+      }
+    }
+
+    @media (max-width: 520px) {
+      #tcg-odds-app .field-grid,
+      #tcg-odds-app .result-hero,
+      #tcg-odds-app .shuffle-result,
+      #tcg-odds-app .install-card {
+        grid-template-columns: 1fr;
+      }
+
+      #tcg-odds-app .probability-ring {
+        justify-self: center;
+      }
+
+      #tcg-odds-app .target-row {
+        grid-template-columns: minmax(0, 1fr) 5.5rem auto;
+      }
+
+      #tcg-odds-app .target-label-copies {
+        overflow: hidden;
+        color: transparent;
+        white-space: nowrap;
+      }
+
+      #tcg-odds-app .target-label-copies::after {
+        color: var(--foreground);
+        content: "Copies";
+      }
+
+      #tcg-odds-app .bar-row {
+        grid-template-columns: 4.75rem minmax(0, 1fr) 3.75rem;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #tcg-odds-app .bar-fill,
+      #tcg-odds-app .counter-progress-fill {
+        transition: none;
+      }
+    }
+  </style>
+
+  <div class="tcg-shell">
+    <header class="app-header">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <rect x="8" y="10" width="23" height="30" rx="4" stroke="currentColor" stroke-width="3"></rect>
+            <rect x="17" y="7" width="23" height="30" rx="4" fill="none" stroke="currentColor" stroke-width="3"></rect>
+            <circle cx="28.5" cy="22" r="5.5" stroke="currentColor" stroke-width="3"></circle>
+            <path d="M28.5 16.5a5.5 5.5 0 0 1 5.2 3.7" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1>TCG Draw Odds</h1>
+          <p>Probability and shuffle companion</p>
+        </div>
+      </div>
+      <div class="status-pill" aria-live="polite">
+        <span id="network-dot" class="status-dot"></span>
+        <span id="network-label">Ready offline</span>
+      </div>
+    </header>
+
+    <nav class="tab-list" role="tablist" aria-label="App sections">
+      <button type="button" class="btn tab-button" id="tab-odds" role="tab" aria-selected="true" aria-controls="panel-odds" data-tab="odds">Odds</button>
+      <button type="button" class="btn tab-button" id="tab-shuffle" role="tab" aria-selected="false" aria-controls="panel-shuffle" data-tab="shuffle">Shuffle</button>
+      <button type="button" class="btn tab-button" id="tab-guide" role="tab" aria-selected="false" aria-controls="panel-guide" data-tab="guide">Guide</button>
+    </nav>
+
+    <main>
+      <section class="tab-panel" id="panel-odds" role="tabpanel" aria-labelledby="tab-odds">
+        <div class="panel-grid">
+          <div class="stack">
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Deck state</h2>
+                  <p>Use 60 cards and 7 draws for an opening hand.</p>
+                </div>
+              </div>
+              <div class="field-grid">
+                <label class="field-wrap form-label" for="deck-size">
+                  Cards currently in deck
+                  <input class="form-control" id="deck-size" type="number" inputmode="numeric" min="1" max="100" value="60">
+                  <span class="field-hint">Cards being sampled</span>
+                </label>
+                <label class="field-wrap form-label" for="draw-count">
+                  Cards you will see
+                  <input class="form-control" id="draw-count" type="number" inputmode="numeric" min="1" max="60" value="7">
+                  <span class="field-hint">Hand, effect, or future draws</span>
+                </label>
+              </div>
+              <div class="preset-row" aria-label="Draw presets">
+                <button type="button" class="btn" data-draw-preset="1">Draw 1</button>
+                <button type="button" class="btn" data-draw-preset="7">Opening 7</button>
+                <button type="button" class="btn" data-draw-preset="8">See 8</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Target cards</h2>
+                  <p>Add distinct cards or interchangeable outs still in the deck.</p>
+                </div>
+              </div>
+              <div id="target-list" class="target-list"></div>
+              <div class="action-row">
+                <button type="button" class="btn" id="add-target">Add target</button>
+                <button type="button" class="btn btn-ghost" id="reset-odds">Reset</button>
+              </div>
+              <p id="target-validation" class="validation-message" role="alert"></p>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card" aria-live="polite">
+              <div class="section-heading">
+                <div>
+                  <h2>Probability</h2>
+                  <p>Exact odds for drawing without replacement.</p>
+                </div>
+                <button type="button" class="btn btn-ghost" id="share-result">Share</button>
+              </div>
+              <div class="result-hero">
+                <div id="any-ring" class="probability-ring" role="img" aria-label="Chance of seeing any target: 0 percent">
+                  <div class="ring-copy">
+                    <span id="any-value" class="ring-value">0%</span>
+                    <span class="ring-label">Any target</span>
+                  </div>
+                </div>
+                <div class="hero-details">
+                  <div class="hero-metric">
+                    <span>Every target type</span>
+                    <strong id="all-value">—</strong>
+                  </div>
+                  <div class="hero-metric">
+                    <span>Chance to miss</span>
+                    <strong id="miss-value">—</strong>
+                  </div>
+                  <div class="hero-metric">
+                    <span>Expected target hits</span>
+                    <strong id="expected-value">—</strong>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Individual targets</h2>
+                  <p>Chance to see at least one copy of each row.</p>
+                </div>
+              </div>
+              <div id="individual-results" class="individual-list"></div>
+            </section>
+
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Total target hits</h2>
+                  <p>Distribution across all target copies combined.</p>
+                </div>
+              </div>
+              <div id="distribution-results" class="distribution-list" role="img" aria-label="Target hit distribution"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-shuffle" role="tabpanel" aria-labelledby="tab-shuffle" hidden>
+        <div class="panel-grid">
+          <div class="stack">
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Shuffle setup</h2>
+                  <p>Choose a deck size, method, and mixing standard.</p>
+                </div>
+              </div>
+              <div class="field-grid">
+                <label class="field-wrap form-label" for="shuffle-deck-size">
+                  Deck size
+                  <input class="form-control" id="shuffle-deck-size" type="number" inputmode="numeric" min="20" max="100" value="60">
+                </label>
+                <label class="field-wrap form-label" for="shuffle-method">
+                  Method
+                  <select class="form-select" id="shuffle-method">
+                    <option value="mash">Mash / riffle</option>
+                    <option value="pile">Pile count + mash</option>
+                    <option value="overhand">Overhand only</option>
+                  </select>
+                </label>
+                <label class="field-wrap form-label" for="shuffle-standard">
+                  Mixing standard
+                  <select class="form-select" id="shuffle-standard">
+                    <option value="practical">Practical</option>
+                    <option value="thorough" selected>Thorough</option>
+                    <option value="extra">Extra</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Recommendation</h2>
+                  <p id="shuffle-standard-copy"></p>
+                </div>
+              </div>
+              <div id="riffle-recommendation" class="shuffle-result">
+                <div class="shuffle-number" aria-live="polite">
+                  <div>
+                    <strong id="shuffle-count">8</strong>
+                    <span>passes</span>
+                  </div>
+                </div>
+                <div class="shuffle-plan">
+                  <div class="plan-step" id="pile-step" hidden>
+                    <span class="check-mark" aria-hidden="true">1</span>
+                    <span>Optional pile count first—it does not count as randomization.</span>
+                  </div>
+                  <div class="plan-step">
+                    <span class="check-mark" aria-hidden="true">✓</span>
+                    <span id="mash-plan-copy">8 complete mash or riffle passes</span>
+                  </div>
+                  <div class="plan-step">
+                    <span class="check-mark" aria-hidden="true">✓</span>
+                    <span>Finish with one cut</span>
+                  </div>
+                  <div class="plan-step">
+                    <span class="check-mark" aria-hidden="true">ƒ</span>
+                    <span id="distance-copy">Model distance: 0.207; lower is better</span>
+                  </div>
+                </div>
+              </div>
+              <div id="overhand-warning" class="overhand-warning" role="alert">
+                <strong>No dependable overhand-only count</strong>
+                <span>Overhand passes vary too much to guarantee uniform randomization. Use the displayed mash/riffle recommendation instead.</span>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <section class="card" id="counter-card">
+              <div class="section-heading">
+                <div>
+                  <h2>Live counter</h2>
+                  <p>Tap once after each completed mash or riffle.</p>
+                </div>
+              </div>
+              <div class="counter-wrap">
+                <div class="counter-progress" role="progressbar" aria-label="Shuffle progress" aria-valuemin="0" aria-valuemax="8" aria-valuenow="0">
+                  <div id="counter-progress-fill" class="counter-progress-fill"></div>
+                </div>
+                <div class="counter-display">
+                  <span id="counter-value" class="counter-value">0 of 8</span>
+                  <button type="button" class="btn btn-ghost" id="reset-counter">Reset</button>
+                </div>
+                <button type="button" class="btn btn-primary" id="log-shuffle">Log one shuffle</button>
+                <div id="completion-message" class="completion-message" role="status">Recommended count reached. Finish with a cut.</div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="section-heading">
+                <div>
+                  <h2>Between-games routine</h2>
+                </div>
+              </div>
+              <div class="guide-list">
+                <div class="guide-item">
+                  <span class="guide-index">1</span>
+                  <div><h3>Gather the complete deck</h3><p>Return cards from play, prizes, hand, and discard. Check for stuck sleeves.</p></div>
+                </div>
+                <div class="guide-item">
+                  <span class="guide-index">2</span>
+                  <div><h3>Randomize without arranging</h3><p>Do not deliberately spread particular card types. Interleave the entire deck.</p></div>
+                </div>
+                <div class="guide-item">
+                  <span class="guide-index">3</span>
+                  <div><h3>Finish with a cut</h3><p>Keep card faces hidden and follow the event’s current deck-presentation procedure.</p></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-guide" role="tabpanel" aria-labelledby="tab-guide" hidden>
+        <div class="panel-grid">
+          <section class="card">
+            <div class="section-heading">
+              <div>
+                <h2>Opening-hand reference</h2>
+                <p>Chance to see at least one target in 7 cards from a 60-card deck.</p>
+              </div>
+            </div>
+            <table class="opening-table">
+              <thead><tr><th scope="col">Target copies</th><th scope="col">Probability</th></tr></thead>
+              <tbody id="opening-reference"></tbody>
+            </table>
+          </section>
+
+          <section class="card">
+            <div class="section-heading"><div><h2>Model the right question</h2></div></div>
+            <div class="guide-list">
+              <div class="guide-item">
+                <span class="guide-index">1</span>
+                <div><h3>One particular card</h3><p>Enter it as one target with the copies still remaining in the deck.</p></div>
+              </div>
+              <div class="guide-item">
+                <span class="guide-index">2</span>
+                <div><h3>Any usable out</h3><p>Add each distinct out and read “Any target.”</p></div>
+              </div>
+              <div class="guide-item">
+                <span class="guide-index">3</span>
+                <div><h3>Both card A and card B</h3><p>Add them as separate rows and read “Every target type.”</p></div>
+              </div>
+              <div class="guide-item">
+                <span class="guide-index">4</span>
+                <div><h3>Midgame information</h3><p>Subtract cards known to be in your hand, discard, play, or face-up prizes from the deck and target counts.</p></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <section class="card install-card">
+      <div>
+        <h2>Add it to your iPhone</h2>
+        <p>In Safari, tap Share, then Add to Home Screen. The app is designed to continue working offline.</p>
+      </div>
+      <button type="button" class="btn" id="install-app" hidden>Install app</button>
+    </section>
+
+    <p class="privacy-note text-small">Calculations and saved settings stay in this browser. No account, analytics, or card data is transmitted.</p>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const root = document.getElementById("tcg-odds-app");
+      if (!root) return;
+
+      const storageKey = "tcg-draw-odds-state-v1";
+      const defaultState = {
+        activeTab: "odds",
+        deckSize: 60,
+        draws: 7,
+        targets: [{ id: "target-1", name: "Target card", copies: 4 }],
+        shuffleDeckSize: 60,
+        shuffleMethod: "mash",
+        shuffleStandard: "thorough",
+        completedShuffles: 0
+      };
+
+      let state = loadState();
+      let deferredInstallPrompt = null;
+
+      const elements = {
+        deckSize: root.querySelector("#deck-size"),
+        draws: root.querySelector("#draw-count"),
+        targetList: root.querySelector("#target-list"),
+        addTarget: root.querySelector("#add-target"),
+        resetOdds: root.querySelector("#reset-odds"),
+        validation: root.querySelector("#target-validation"),
+        anyRing: root.querySelector("#any-ring"),
+        anyValue: root.querySelector("#any-value"),
+        allValue: root.querySelector("#all-value"),
+        missValue: root.querySelector("#miss-value"),
+        expectedValue: root.querySelector("#expected-value"),
+        individualResults: root.querySelector("#individual-results"),
+        distributionResults: root.querySelector("#distribution-results"),
+        shareResult: root.querySelector("#share-result"),
+        shuffleDeckSize: root.querySelector("#shuffle-deck-size"),
+        shuffleMethod: root.querySelector("#shuffle-method"),
+        shuffleStandard: root.querySelector("#shuffle-standard"),
+        shuffleStandardCopy: root.querySelector("#shuffle-standard-copy"),
+        shuffleCount: root.querySelector("#shuffle-count"),
+        mashPlanCopy: root.querySelector("#mash-plan-copy"),
+        distanceCopy: root.querySelector("#distance-copy"),
+        pileStep: root.querySelector("#pile-step"),
+        riffleRecommendation: root.querySelector("#riffle-recommendation"),
+        overhandWarning: root.querySelector("#overhand-warning"),
+        counterCard: root.querySelector("#counter-card"),
+        counterValue: root.querySelector("#counter-value"),
+        counterProgress: root.querySelector(".counter-progress"),
+        counterProgressFill: root.querySelector("#counter-progress-fill"),
+        logShuffle: root.querySelector("#log-shuffle"),
+        resetCounter: root.querySelector("#reset-counter"),
+        completionMessage: root.querySelector("#completion-message"),
+        openingReference: root.querySelector("#opening-reference"),
+        installApp: root.querySelector("#install-app"),
+        networkDot: root.querySelector("#network-dot"),
+        networkLabel: root.querySelector("#network-label")
+      };
+
+      function loadState() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(storageKey));
+          if (!saved || typeof saved !== "object") return structuredClone(defaultState);
+          const merged = Object.assign({}, defaultState, saved);
+          merged.deckSize = clampInteger(merged.deckSize, 1, 100, 60);
+          merged.draws = clampInteger(merged.draws, 1, merged.deckSize, 7);
+          merged.shuffleDeckSize = clampInteger(merged.shuffleDeckSize, 20, 100, 60);
+          merged.completedShuffles = Math.max(0, Number.parseInt(merged.completedShuffles, 10) || 0);
+          merged.targets = Array.isArray(merged.targets) && merged.targets.length
+            ? merged.targets.slice(0, 6).map(function (target, index) {
+                return {
+                  id: String(target.id || "target-" + (index + 1)),
+                  name: String(target.name || "Target " + (index + 1)).slice(0, 80),
+                  copies: clampInteger(target.copies, 0, merged.deckSize, 0)
+                };
+              })
+            : structuredClone(defaultState.targets);
+          return merged;
+        } catch (error) {
+          return structuredClone(defaultState);
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(state));
+        } catch (error) {
+          return;
+        }
+      }
+
+      function clampInteger(value, minimum, maximum, fallback) {
+        const parsed = Number.parseInt(value, 10);
+        if (!Number.isFinite(parsed)) return fallback;
+        return Math.min(Math.max(parsed, minimum), maximum);
+      }
+
+      function escapeHtml(value) {
+        return String(value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+      }
+
+      function percent(value) {
+        const safe = Math.min(Math.max(Number(value) || 0, 0), 1);
+        return new Intl.NumberFormat(undefined, {
+          style: "percent",
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 1
+        }).format(safe);
+      }
+
+      function decimal(value, digits) {
+        return new Intl.NumberFormat(undefined, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits
+        }).format(Number(value) || 0);
+      }
+
+      function logCombination(n, k) {
+        if (n < 0 || k < 0 || k > n) return Number.NEGATIVE_INFINITY;
+        const reducedK = Math.min(k, n - k);
+        if (reducedK === 0) return 0;
+        let total = 0;
+        for (let index = 1; index <= reducedK; index += 1) {
+          total += Math.log(n - reducedK + index) - Math.log(index);
+        }
+        return total;
+      }
+
+      function probabilityAtLeastOne(deckSize, targetCopies, draws) {
+        if (deckSize <= 0 || targetCopies <= 0 || draws <= 0 || targetCopies > deckSize || draws > deckSize) return 0;
+        if (draws > deckSize - targetCopies) return 1;
+        const missLog = logCombination(deckSize - targetCopies, draws) - logCombination(deckSize, draws);
+        return Math.min(Math.max(1 - Math.exp(missLog), 0), 1);
+      }
+
+      function probabilityExactly(hits, deckSize, targetCopies, draws) {
+        if (
+          deckSize <= 0 || targetCopies < 0 || targetCopies > deckSize ||
+          draws < 0 || draws > deckSize || hits < 0 || hits > targetCopies ||
+          hits > draws || draws - hits > deckSize - targetCopies
+        ) return 0;
+        const logProbability = logCombination(targetCopies, hits)
+          + logCombination(deckSize - targetCopies, draws - hits)
+          - logCombination(deckSize, draws);
+        return Math.min(Math.max(Math.exp(logProbability), 0), 1);
+      }
+
+      function probabilityAllTargetTypes(deckSize, draws, groups) {
+        const activeGroups = groups.filter(function (copies) { return copies > 0; });
+        const totalCopies = activeGroups.reduce(function (total, copies) { return total + copies; }, 0);
+        if (
+          deckSize <= 0 || draws <= 0 || draws > deckSize || activeGroups.length === 0 ||
+          totalCopies > deckSize || draws < activeGroups.length
+        ) return 0;
+
+        const denominatorLog = logCombination(deckSize, draws);
+        const subsetCount = 1 << activeGroups.length;
+        let result = 0;
+        for (let mask = 0; mask < subsetCount; mask += 1) {
+          let excludedCopies = 0;
+          let selectedGroups = 0;
+          for (let index = 0; index < activeGroups.length; index += 1) {
+            if ((mask & (1 << index)) !== 0) {
+              excludedCopies += activeGroups[index];
+              selectedGroups += 1;
+            }
+          }
+          const remainingCards = deckSize - excludedCopies;
+          const term = remainingCards < draws
+            ? 0
+            : Math.exp(logCombination(remainingCards, draws) - denominatorLog);
+          result += selectedGroups % 2 === 0 ? term : -term;
+        }
+        return Math.min(Math.max(result, 0), 1);
+      }
+
+      function normalizedEulerianDistribution(deckSize) {
+        let previous = new Array(deckSize + 1).fill(0);
+        previous[1] = 1;
+        for (let currentSize = 2; currentSize <= deckSize; currentSize += 1) {
+          const current = new Array(deckSize + 1).fill(0);
+          for (let risingSequences = 1; risingSequences <= currentSize; risingSequences += 1) {
+            const fromNewDescent = ((currentSize - risingSequences + 1) / currentSize) * previous[risingSequences - 1];
+            const fromSameCount = (risingSequences / currentSize) * previous[risingSequences];
+            current[risingSequences] = fromNewDescent + fromSameCount;
+          }
+          previous = current;
+        }
+        return previous;
+      }
+
+      function totalVariationDistance(deckSize, shuffles) {
+        if (deckSize <= 1 || shuffles <= 0) return 1;
+        const distribution = normalizedEulerianDistribution(deckSize);
+        const packetCount = Math.pow(2, shuffles);
+        let logFactorial = 0;
+        for (let index = 2; index <= deckSize; index += 1) logFactorial += Math.log(index);
+        let weightedDifference = 0;
+        for (let risingSequences = 1; risingSequences <= deckSize; risingSequences += 1) {
+          const uniformWeight = distribution[risingSequences];
+          if (uniformWeight <= 0) continue;
+          const available = packetCount + deckSize - risingSequences;
+          const ratio = available < deckSize
+            ? 0
+            : Math.exp(
+                logFactorial
+                + logCombination(available, deckSize)
+                - deckSize * Math.log(packetCount)
+              );
+          weightedDifference += uniformWeight * Math.abs(ratio - 1);
+        }
+        return Math.min(Math.max(0.5 * weightedDifference, 0), 1);
+      }
+
+      function standardThreshold(standard) {
+        return { practical: 0.45, thorough: 0.25, extra: 0.12 }[standard] || 0.25;
+      }
+
+      function recommendedRiffles(deckSize, standard) {
+        const threshold = standardThreshold(standard);
+        for (let count = 1; count <= 16; count += 1) {
+          if (totalVariationDistance(deckSize, count) <= threshold) return count;
+        }
+        return 16;
+      }
+
+      function renderTargets() {
+        elements.targetList.innerHTML = state.targets.map(function (target, index) {
+          const name = escapeHtml(target.name);
+          return [
+            '<div class="target-row" data-target-id="' + escapeHtml(target.id) + '">',
+              '<label class="field-wrap form-label">Card or out',
+                '<input class="form-control target-name" type="text" maxlength="80" value="' + name + '" aria-label="Target ' + (index + 1) + ' name">',
+              '</label>',
+              '<label class="field-wrap form-label target-label-copies">Copies remaining',
+                '<input class="form-control target-copies" type="number" inputmode="numeric" min="0" max="' + state.deckSize + '" value="' + target.copies + '" aria-label="Copies of ' + name + ' remaining">',
+              '</label>',
+              '<button type="button" class="btn btn-ghost remove-target" aria-label="Remove ' + name + '"' + (state.targets.length === 1 ? ' disabled' : '') + '>×</button>',
+            '</div>'
+          ].join("");
+        }).join("");
+        elements.addTarget.disabled = state.targets.length >= 6;
+      }
+
+      function oddsSnapshot() {
+        const activeTargets = state.targets.filter(function (target) { return target.copies > 0; });
+        const totalCopies = activeTargets.reduce(function (total, target) { return total + target.copies; }, 0);
+        const valid = totalCopies <= state.deckSize;
+        const any = valid ? probabilityAtLeastOne(state.deckSize, totalCopies, state.draws) : 0;
+        const all = valid ? probabilityAllTargetTypes(
+          state.deckSize,
+          state.draws,
+          activeTargets.map(function (target) { return target.copies; })
+        ) : 0;
+        return { activeTargets: activeTargets, totalCopies: totalCopies, valid: valid, any: any, all: all };
+      }
+
+      function renderOdds() {
+        elements.deckSize.value = state.deckSize;
+        elements.draws.value = state.draws;
+        elements.draws.max = state.deckSize;
+        const snapshot = oddsSnapshot();
+
+        elements.validation.classList.toggle("is-visible", !snapshot.valid);
+        elements.validation.textContent = snapshot.valid
+          ? ""
+          : "Target copies total " + snapshot.totalCopies + ", but the deck contains only " + state.deckSize + " cards.";
+
+        elements.anyRing.style.setProperty("--probability", snapshot.valid ? snapshot.any : 0);
+        elements.anyRing.setAttribute("aria-label", "Chance of seeing any target: " + percent(snapshot.any));
+        elements.anyValue.textContent = snapshot.valid ? percent(snapshot.any) : "—";
+        elements.allValue.textContent = !snapshot.valid || snapshot.activeTargets.length === 0
+          ? "—"
+          : snapshot.activeTargets.length > 1 ? percent(snapshot.all) : "Same as any";
+        elements.missValue.textContent = snapshot.valid ? percent(1 - snapshot.any) : "—";
+        elements.expectedValue.textContent = snapshot.valid
+          ? decimal((state.draws * snapshot.totalCopies) / state.deckSize, 2)
+          : "—";
+        elements.shareResult.disabled = !snapshot.valid || snapshot.activeTargets.length === 0;
+
+        elements.individualResults.innerHTML = snapshot.activeTargets.length
+          ? snapshot.activeTargets.map(function (target) {
+              const chance = snapshot.valid
+                ? probabilityAtLeastOne(state.deckSize, target.copies, state.draws)
+                : 0;
+              return '<div class="result-line"><p>' + escapeHtml(target.name || "Unnamed target")
+                + ' <span class="text-muted">(' + target.copies + ')</span></p><strong>'
+                + (snapshot.valid ? percent(chance) : "—") + '</strong></div>';
+            }).join("")
+          : '<p class="text-muted">Add at least one target copy.</p>';
+
+        const exactZero = snapshot.valid
+          ? probabilityExactly(0, state.deckSize, snapshot.totalCopies, state.draws)
+          : 0;
+        const exactOne = snapshot.valid
+          ? probabilityExactly(1, state.deckSize, snapshot.totalCopies, state.draws)
+          : 0;
+        const exactTwo = snapshot.valid
+          ? probabilityExactly(2, state.deckSize, snapshot.totalCopies, state.draws)
+          : 0;
+        const threePlus = snapshot.valid ? Math.max(0, 1 - exactZero - exactOne - exactTwo) : 0;
+        const distribution = [
+          ["Exactly 0", exactZero],
+          ["Exactly 1", exactOne],
+          ["Exactly 2", exactTwo],
+          ["3 or more", threePlus]
+        ];
+        elements.distributionResults.innerHTML = distribution.map(function (item) {
+          const value = snapshot.totalCopies > 0 && snapshot.valid ? item[1] : 0;
+          return '<div class="bar-row"><span>' + item[0] + '</span><div class="bar-track"><div class="bar-fill" style="width:'
+            + (value * 100).toFixed(3) + '%"></div></div><span class="bar-value">'
+            + (snapshot.totalCopies > 0 && snapshot.valid ? percent(value) : "—") + '</span></div>';
+        }).join("");
+        elements.distributionResults.setAttribute(
+          "aria-label",
+          distribution.map(function (item) { return item[0] + ": " + percent(item[1]); }).join(", ")
+        );
+      }
+
+      function renderShuffle() {
+        elements.shuffleDeckSize.value = state.shuffleDeckSize;
+        elements.shuffleMethod.value = state.shuffleMethod;
+        elements.shuffleStandard.value = state.shuffleStandard;
+
+        const count = recommendedRiffles(state.shuffleDeckSize, state.shuffleStandard);
+        const distance = totalVariationDistance(state.shuffleDeckSize, count);
+        const standardCopy = {
+          practical: "A solid routine when each pass interleaves the deck well.",
+          thorough: "A stronger default that adds mixing confidence.",
+          extra: "A conservative choice for an important match or heavily ordered deck."
+        }[state.shuffleStandard];
+        elements.shuffleStandardCopy.textContent = standardCopy;
+        elements.shuffleCount.textContent = count;
+        elements.mashPlanCopy.textContent = count + " complete mash or riffle passes";
+        elements.distanceCopy.textContent = "Model distance: " + decimal(distance, 3) + "; lower is better";
+        elements.pileStep.hidden = state.shuffleMethod !== "pile";
+        elements.riffleRecommendation.hidden = state.shuffleMethod === "overhand";
+        elements.overhandWarning.classList.toggle("is-visible", state.shuffleMethod === "overhand");
+        elements.counterCard.hidden = state.shuffleMethod === "overhand";
+
+        state.completedShuffles = Math.min(state.completedShuffles, count);
+        const complete = state.completedShuffles >= count;
+        const progress = count > 0 ? state.completedShuffles / count : 1;
+        elements.counterValue.textContent = state.completedShuffles + " of " + count;
+        elements.counterProgressFill.style.width = (progress * 100).toFixed(2) + "%";
+        elements.counterProgress.setAttribute("aria-valuemax", String(count));
+        elements.counterProgress.setAttribute("aria-valuenow", String(state.completedShuffles));
+        elements.logShuffle.disabled = complete;
+        elements.logShuffle.textContent = complete ? "Shuffle count complete" : "Log one shuffle";
+        elements.completionMessage.classList.toggle("is-visible", complete);
+      }
+
+      function renderGuide() {
+        const rows = [1, 2, 3, 4, 8, 12];
+        elements.openingReference.innerHTML = rows.map(function (copies) {
+          return '<tr><td>' + copies + (copies === 1 ? ' copy' : ' copies') + '</td><td>'
+            + percent(probabilityAtLeastOne(60, copies, 7)) + '</td></tr>';
+        }).join("");
+      }
+
+      function setActiveTab(tab) {
+        const safeTab = ["odds", "shuffle", "guide"].includes(tab) ? tab : "odds";
+        state.activeTab = safeTab;
+        root.querySelectorAll("[role='tab']").forEach(function (button) {
+          button.setAttribute("aria-selected", String(button.dataset.tab === safeTab));
+        });
+        root.querySelectorAll("[role='tabpanel']").forEach(function (panel) {
+          panel.hidden = panel.id !== "panel-" + safeTab;
+        });
+        saveState();
+      }
+
+      function updateNetworkStatus() {
+        const online = navigator.onLine;
+        elements.networkDot.classList.toggle("is-offline", !online);
+        elements.networkLabel.textContent = online ? "Ready offline" : "Working offline";
+      }
+
+      function createTarget() {
+        return {
+          id: "target-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7),
+          name: "Target " + (state.targets.length + 1),
+          copies: 1
+        };
+      }
+
+      root.querySelectorAll("[role='tab']").forEach(function (button) {
+        button.addEventListener("click", function () { setActiveTab(button.dataset.tab); });
+      });
+
+      root.querySelectorAll("[data-draw-preset]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          state.draws = Math.min(Number.parseInt(button.dataset.drawPreset, 10), state.deckSize);
+          renderOdds();
+          saveState();
+        });
+      });
+
+      elements.deckSize.addEventListener("input", function () {
+        state.deckSize = clampInteger(elements.deckSize.value, 1, 100, state.deckSize);
+        state.draws = Math.min(state.draws, state.deckSize);
+        state.targets.forEach(function (target) { target.copies = Math.min(target.copies, state.deckSize); });
+        renderTargets();
+        renderOdds();
+        saveState();
+      });
+
+      elements.draws.addEventListener("input", function () {
+        state.draws = clampInteger(elements.draws.value, 1, state.deckSize, state.draws);
+        renderOdds();
+        saveState();
+      });
+
+      elements.targetList.addEventListener("input", function (event) {
+        const row = event.target.closest("[data-target-id]");
+        if (!row) return;
+        const target = state.targets.find(function (item) { return item.id === row.dataset.targetId; });
+        if (!target) return;
+        if (event.target.classList.contains("target-name")) target.name = event.target.value.slice(0, 80);
+        if (event.target.classList.contains("target-copies")) {
+          target.copies = clampInteger(event.target.value, 0, state.deckSize, target.copies);
+        }
+        renderOdds();
+        saveState();
+      });
+
+      elements.targetList.addEventListener("click", function (event) {
+        const button = event.target.closest(".remove-target");
+        if (!button) return;
+        const row = button.closest("[data-target-id]");
+        if (!row || state.targets.length <= 1) return;
+        state.targets = state.targets.filter(function (target) { return target.id !== row.dataset.targetId; });
+        renderTargets();
+        renderOdds();
+        saveState();
+      });
+
+      elements.addTarget.addEventListener("click", function () {
+        if (state.targets.length >= 6) return;
+        state.targets.push(createTarget());
+        renderTargets();
+        renderOdds();
+        saveState();
+      });
+
+      elements.resetOdds.addEventListener("click", function () {
+        state.deckSize = defaultState.deckSize;
+        state.draws = defaultState.draws;
+        state.targets = structuredClone(defaultState.targets);
+        renderTargets();
+        renderOdds();
+        saveState();
+      });
+
+      elements.shareResult.addEventListener("click", async function () {
+        const snapshot = oddsSnapshot();
+        const targetSummary = snapshot.activeTargets.map(function (target) {
+          return (target.name || "Unnamed target") + " (" + target.copies + ")";
+        }).join(", ");
+        const text = "TCG draw odds: " + percent(snapshot.any) + " chance to see any target in "
+          + state.draws + " cards from a " + state.deckSize + "-card deck. Targets: " + targetSummary + ".";
+        try {
+          if (navigator.share) {
+            await navigator.share({ title: "TCG Draw Odds", text: text, url: location.href });
+          } else if (navigator.clipboard) {
+            await navigator.clipboard.writeText(text);
+            elements.shareResult.textContent = "Copied";
+            window.setTimeout(function () { elements.shareResult.textContent = "Share"; }, 1500);
+          }
+        } catch (error) {
+          return;
+        }
+      });
+
+      function resetShuffleProgress() {
+        state.completedShuffles = 0;
+      }
+
+      elements.shuffleDeckSize.addEventListener("input", function () {
+        state.shuffleDeckSize = clampInteger(elements.shuffleDeckSize.value, 20, 100, state.shuffleDeckSize);
+        resetShuffleProgress();
+        renderShuffle();
+        saveState();
+      });
+
+      elements.shuffleMethod.addEventListener("change", function () {
+        state.shuffleMethod = elements.shuffleMethod.value;
+        resetShuffleProgress();
+        renderShuffle();
+        saveState();
+      });
+
+      elements.shuffleStandard.addEventListener("change", function () {
+        state.shuffleStandard = elements.shuffleStandard.value;
+        resetShuffleProgress();
+        renderShuffle();
+        saveState();
+      });
+
+      elements.logShuffle.addEventListener("click", function () {
+        const count = recommendedRiffles(state.shuffleDeckSize, state.shuffleStandard);
+        state.completedShuffles = Math.min(state.completedShuffles + 1, count);
+        if (navigator.vibrate) navigator.vibrate(10);
+        renderShuffle();
+        saveState();
+      });
+
+      elements.resetCounter.addEventListener("click", function () {
+        resetShuffleProgress();
+        renderShuffle();
+        saveState();
+      });
+
+      window.addEventListener("online", updateNetworkStatus);
+      window.addEventListener("offline", updateNetworkStatus);
+      window.addEventListener("beforeinstallprompt", function (event) {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        elements.installApp.hidden = false;
+      });
+
+      elements.installApp.addEventListener("click", async function () {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        elements.installApp.hidden = true;
+      });
+
+      if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("./sw.js").catch(function () { return; });
+        });
+      }
+
+      renderTargets();
+      renderOdds();
+      renderShuffle();
+      renderGuide();
+      setActiveTab(state.activeTab);
+      updateNetworkStatus();
+    })();
+  </script>
+</div>
+
+<script id="codex-visualization-floating-ui-core" src="https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js"></script>
+<script id="codex-visualization-floating-ui-dom" src="https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js"></script>
+<script id="codex-visualization-lucide" async src="https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js"></script>
+<script id="codex-visualization-tooltip">/* oxlint-disable typescript/no-unsafe-argument, typescript/no-unsafe-call, typescript/no-unsafe-return */
+// Runs inside the visualization sandbox, not the host webview.
+(() => {
+  if (window.FloatingUIDOM == null) {
+    return;
+  }
+  const { autoUpdate, computePosition, flip, offset, shift, size } =
+    window.FloatingUIDOM;
+  const tooltipPlacements = new Set(["top", "right", "bottom", "left"]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  const hoverDelay = 700;
+  const skipDelay = 300;
+  let activeTrigger = null;
+  let pendingTrigger = null;
+  let tooltip = null;
+  let openTimeout = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let skipDelayUntil = 0;
+
+  const getTrigger = (target) =>
+    target?.nodeType === Node.ELEMENT_NODE
+      ? target.closest("[data-tooltip]")
+      : null;
+  const containsTarget = (trigger, target) =>
+    target?.nodeType != null && trigger.contains(target);
+  const getContent = (trigger) =>
+    trigger.getAttribute("data-tooltip")?.trim() ?? "";
+  const getPlacement = (trigger) => {
+    const placement = trigger.getAttribute("data-tooltip-placement");
+    return tooltipPlacements.has(placement) ? placement : "top";
+  };
+  const getTooltip = () => {
+    if (tooltip == null) {
+      tooltip = document.createElement("div");
+      tooltip.id = tooltipId;
+      tooltip.className = "tooltip";
+      tooltip.setAttribute("role", "tooltip");
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) => {
+    const ids = new Set(
+      (trigger.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute("aria-describedby");
+    } else {
+      trigger.setAttribute("aria-describedby", [...ids].join(" "));
+    }
+  };
+  const clearOpenTimeout = () => {
+    if (openTimeout != null) {
+      window.clearTimeout(openTimeout);
+      openTimeout = null;
+    }
+    pendingTrigger = null;
+  };
+  const closeTooltip = (activateSkipDelay = true) => {
+    clearOpenTimeout();
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+    if (activateSkipDelay) {
+      skipDelayUntil = Date.now() + skipDelay;
+    }
+  };
+  const updatePosition = (trigger, floating) => {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              "--tooltip-available-width",
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              "--tooltip-available-height",
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: "fixed",
+    })
+      .then(({ x, y }) => {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = "visible";
+      })
+      .catch(() => {
+        if (activeTrigger === trigger && request === positionRequest) {
+          closeTooltip(false);
+        }
+      });
+  };
+  const openTooltip = (trigger) => {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    clearOpenTimeout();
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = "hidden";
+    floating.style.transform = "translate(0, 0)";
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    autoUpdateCleanup = autoUpdate(trigger, floating, () => {
+      updatePosition(trigger, floating);
+    });
+  };
+  const requestOpen = (trigger, immediate = false) => {
+    if (
+      getContent(trigger).length === 0 ||
+      activeTrigger === trigger ||
+      pendingTrigger === trigger
+    ) {
+      return;
+    }
+    clearOpenTimeout();
+    pendingTrigger = trigger;
+    const delay =
+      immediate || activeTrigger != null || Date.now() < skipDelayUntil
+        ? 0
+        : hoverDelay;
+    if (delay === 0) {
+      openTooltip(trigger);
+      return;
+    }
+    openTimeout = window.setTimeout(() => {
+      openTimeout = null;
+      pendingTrigger = null;
+      openTooltip(trigger);
+    }, delay);
+  };
+  const handlePointerOpen = (event) => {
+    if (event.pointerType === "touch") {
+      return;
+    }
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    requestOpen(trigger);
+  };
+  const handleLeave = (event) => {
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) => {
+    const trigger = getTrigger(event.target);
+    if (trigger?.matches(":focus-visible")) {
+      requestOpen(trigger, true);
+    }
+  };
+  const handleKeyDown = (event) => {
+    if (event.key === "Escape") {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) => {
+    const trigger = getTrigger(event.target);
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const destroy = () => {
+    closeTooltip(false);
+    document.removeEventListener("pointerover", handlePointerOpen);
+    document.removeEventListener("pointerout", handleLeave);
+    document.removeEventListener("focusin", handleFocusIn);
+    document.removeEventListener("focusout", handleLeave);
+    document.removeEventListener("keydown", handleKeyDown);
+    document.removeEventListener("contextmenu", handleContextMenu);
+    tooltip = null;
+  };
+
+  document.addEventListener("pointerover", handlePointerOpen);
+  document.addEventListener("pointerout", handleLeave);
+  document.addEventListener("focusin", handleFocusIn);
+  document.addEventListener("focusout", handleLeave);
+  document.addEventListener("keydown", handleKeyDown);
+  document.addEventListener("contextmenu", handleContextMenu);
+  window.addEventListener("pagehide", destroy, { once: true });
+})();
+</script>
+<script id="codex-visualization-lucide-initialization">(() => {
+  const initialize = () => {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById("codex-visualization-lucide")
+    ?.addEventListener("load", initialize, { once: true });
+})();
+</script>
+</body>
+</html>
